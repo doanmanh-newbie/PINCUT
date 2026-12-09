@@ -1,0 +1,2 @@
+# PINCUT
+xóa sổ locket
