@@ -1,0 +1,327 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
+  --font-display: 'Bricolage Grotesque', 'Be Vietnam Pro', system-ui, sans-serif;
+  --font-mono: 'Space Mono', ui-monospace, monospace;
+  --font-hand: 'Patrick Hand', cursive;
+}
+
+:root,
+[data-retro-theme='yellow'] {
+  --neo-backdrop: #ffd12e;
+  --neo-accent: #ffe135;
+  --neo-accent-2: #7dd3e8;
+  --neo-tag: #d9f259;
+  --neo-highlight: #ffe135;
+  --neo-highlight-soft: rgba(255, 225, 53, 0.35);
+  --neo-header-tint: #fcf6ee;
+}
+
+[data-retro-theme='red'] {
+  --neo-backdrop: #ff5447;
+  --neo-accent: #ff6b5b;
+  --neo-accent-2: #ffe156;
+  --neo-tag: #ffe566;
+  --neo-highlight: #ff7a6b;
+  --neo-highlight-soft: rgba(255, 107, 91, 0.35);
+  --neo-header-tint: #fff6f2;
+}
+
+[data-retro-theme='green'] {
+  --neo-backdrop: #3fd174;
+  --neo-accent: #6ce892;
+  --neo-accent-2: #ffe135;
+  --neo-tag: #d9f259;
+  --neo-highlight: #6ce892;
+  --neo-highlight-soft: rgba(108, 232, 146, 0.35);
+  --neo-header-tint: #f4fbf5;
+}
+
+[data-retro-theme='blue'] {
+  --neo-backdrop: #4ba0ff;
+  --neo-accent: #6eb8ff;
+  --neo-accent-2: #ffe135;
+  --neo-tag: #9af4e0;
+  --neo-highlight: #6eb8ff;
+  --neo-highlight-soft: rgba(110, 184, 255, 0.35);
+  --neo-header-tint: #f3f8ff;
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-family: var(--font-sans);
+    background-color: var(--neo-backdrop);
+    color: #1a1a1a;
+  }
+
+  body {
+    margin: 0;
+    overscroll-behavior: none;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+/* Soft Neo-Brutalism Design System Utilities */
+.neo-backdrop {
+  background-color: var(--neo-backdrop);
+  background-image: radial-gradient(#1a1a1a 1.25px, transparent 1.25px);
+  background-size: 16px 16px;
+  transition: background-color 220ms ease;
+}
+
+.neo-surface {
+  background-color: #faf3eb;
+}
+
+.neo-card {
+  background-color: #fcf6ee;
+  border: 2px solid #1a1a1a;
+  box-shadow: 3px 3px 0px #1a1a1a;
+}
+
+.neo-card-white {
+  background-color: #ffffff;
+  border: 2px solid #1a1a1a;
+  box-shadow: 3px 3px 0px #1a1a1a;
+}
+
+.neo-card-sm {
+  border: 1.6px solid #1a1a1a;
+  box-shadow: 2px 2px 0px #1a1a1a;
+}
+
+.neo-btn {
+  border: 2px solid #1a1a1a;
+  box-shadow: 2.5px 2.5px 0px #1a1a1a;
+  transition: transform 110ms ease, box-shadow 110ms ease, background-color 140ms ease;
+}
+
+.neo-btn:hover:not(:disabled) {
+  transform: translate(-0.5px, -0.5px);
+  box-shadow: 3px 3px 0px #1a1a1a;
+}
+
+.neo-btn:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 0px 0px 0px #1a1a1a;
+}
+
+.neo-btn-sm {
+  border: 1.6px solid #1a1a1a;
+  box-shadow: 2px 2px 0px #1a1a1a;
+  transition: transform 110ms ease, box-shadow 110ms ease, background-color 140ms ease;
+}
+
+.neo-btn-sm:active:not(:disabled) {
+  transform: translate(1.5px, 1.5px);
+  box-shadow: 0px 0px 0px #1a1a1a;
+}
+
+.neo-tag-lime {
+  background-color: var(--neo-tag);
+  color: #1a1a1a;
+}
+
+.neo-bg-accent {
+  background-color: var(--neo-accent);
+  color: #1a1a1a;
+}
+
+.neo-bg-accent-2 {
+  background-color: var(--neo-accent-2);
+  color: #1a1a1a;
+}
+
+/* Signature marker brush highlight under active bottom nav tab */
+.neo-nav-highlight {
+  background: linear-gradient(
+    104deg,
+    var(--neo-highlight-soft) 0%,
+    var(--neo-highlight) 14%,
+    var(--neo-highlight) 86%,
+    var(--neo-highlight-soft) 100%
+  );
+  border-radius: 9999px 14px 9999px 16px;
+  transform: rotate(-1.5deg);
+}
+
+/* Custom subtle scrollbars */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Tactile paper / studio wall surfaces */
+.wall-plaster {
+  background-color: #faf3eb;
+  background-image: radial-gradient(rgba(26, 26, 26, 0.11) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+.wall-grid {
+  background-color: #f4f4f5;
+  background-image:
+    linear-gradient(to right, rgba(24, 24, 27, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(24, 24, 27, 0.06) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.wall-midnight {
+  background-color: #141417;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.wall-cork {
+  background-color: #d7b38a;
+  background-image:
+    radial-gradient(rgba(116, 73, 35, 0.22) 1.2px, transparent 1.2px),
+    radial-gradient(rgba(255, 244, 224, 0.25) 1px, transparent 1px);
+  background-size: 14px 14px, 21px 21px;
+  background-position: 0 0, 7px 7px;
+}
+
+.wall-locker {
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.05) 0px,
+      rgba(255, 255, 255, 0.05) 1px,
+      transparent 1px,
+      transparent 48px
+    ),
+    linear-gradient(160deg, #cad4e0 0%, #dce4ee 48%, #bcc8d8 100%);
+}
+
+.wall-wood {
+  background-color: #e9dfd1;
+  background-image: repeating-linear-gradient(
+    0deg,
+    rgba(120, 88, 56, 0.05) 0px,
+    rgba(120, 88, 56, 0.05) 2px,
+    transparent 2px,
+    transparent 34px
+  );
+}
+
+/* VIP Holographic Chrome frame shimmer */
+.frame-holo {
+  background: linear-gradient(
+    130deg,
+    #e8f4ff 0%,
+    #f9d8f2 22%,
+    #dff8e7 46%,
+    #fff2c6 68%,
+    #d7e5ff 86%,
+    #f6daf4 100%
+  );
+  background-size: 220% 220%;
+  animation: holoShift 6s ease infinite;
+}
+
+@keyframes holoShift {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+/* Diner checkered frame */
+.frame-checker {
+  background-color: #ffffff;
+  background-image:
+    linear-gradient(45deg, #18181b 25%, transparent 25%),
+    linear-gradient(-45deg, #18181b 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #18181b 75%),
+    linear-gradient(-45deg, transparent 75%, #18181b 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+}
+
+/* Print-out slide reveal from photobooth slot */
+@keyframes printSlideDown {
+  0% {
+    transform: translateY(-68%) scale(0.95);
+    opacity: 0.25;
+  }
+  65% {
+    transform: translateY(4%) scale(1.01);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+.animate-print-out {
+  animation: printSlideDown 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Camera shutter flash */
+@keyframes shutterFlash {
+  0% {
+    opacity: 0.96;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.animate-shutter-flash {
+  animation: shutterFlash 0.32s ease-out forwards;
+}
+
+/* 3D Card Flip utilities for viewing back of photobooth strip */
+.perspective-1000 {
+  perspective: 1100px;
+}
+.preserve-3d {
+  transform-style: preserve-3d;
+}
+.backface-hidden {
+  backface-visibility: hidden;
+}
+.rotate-y-180 {
+  transform: rotateY(180deg);
+}
+
+/* Subtle film grain overlay */
+.film-grain {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 0);
+  background-size: 3px 3px;
+}
+
+/* Smooth live video reel motion inside photo strip frames */
+@keyframes liveReelMotion {
+  0% {
+    opacity: 0.86;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+.animate-live-reel {
+  animation: liveReelMotion 0.7s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
