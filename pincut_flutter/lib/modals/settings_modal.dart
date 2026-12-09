@@ -16,7 +16,11 @@ class SettingsModal extends StatelessWidget {
   final VoidCallback onOpenVip;
   final VoidCallback onClose;
 
+  /// null = chế độ demo (ẩn nút đăng xuất)
+  final VoidCallback? onSignOut;
+
   const SettingsModal({
+    this.onSignOut,
     super.key,
     required this.currentUser,
     required this.retroTheme,
@@ -175,6 +179,17 @@ class SettingsModal extends StatelessWidget {
                     ),
                   ]),
                 ),
+                if (onSignOut != null) ...[
+                  const SizedBox(height: 16),
+                  NeoButton.big(
+                    onTap: () {
+                      onClose();
+                      onSignOut!();
+                    },
+                    radius: 14,
+                    child: IconText(icon: LucideIcons.logOut, text: 'Đăng xuất', style: Neo.sans(size: 12, weight: FontWeight.w800)),
+                  ),
+                ],
               ]),
             ),
           ),

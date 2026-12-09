@@ -23,6 +23,8 @@ ImageProvider photoProvider(String src) {
     if (data != null) return MemoryImage(data);
     return const AssetImage('assets/images/booth-cream-solo.png');
   }
+  // Ảnh trên Supabase Storage (URL ký tạm thời)
+  if (src.startsWith('http://') || src.startsWith('https://')) return NetworkImage(src);
   return AssetImage(src);
 }
 

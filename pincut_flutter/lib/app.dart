@@ -5,8 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:supabase_flutter/supabase_flutter.dart';
+
 import 'data/booth_presets.dart';
 import 'data/mock_data.dart';
+import 'data/pincut_repository.dart';
+import 'screens/auth_screen.dart';
 import 'modals/friends_qr_modal.dart';
 import 'modals/print_studio_modal.dart';
 import 'modals/settings_modal.dart';
@@ -23,7 +27,10 @@ import 'widgets/wall_background.dart';
 const _retroThemeStorageKey = 'pincut-retro-theme';
 
 class PincutApp extends StatelessWidget {
-  const PincutApp({super.key});
+  /// true: dùng Supabase thật (cần đăng nhập). false: chế độ demo với dữ liệu mẫu (dùng cho test).
+  final bool useBackend;
+
+  const PincutApp({super.key, this.useBackend = false});
 
   @override
   Widget build(BuildContext context) {
@@ -42,28 +49,65 @@ class PincutApp extends StatelessWidget {
         ),
         textSelectionTheme: const TextSelectionThemeData(cursorColor: Neo.ink, selectionColor: Color(0x55FFE135)),
       ),
-      home: const AppShell(),
+      home: useBackend ? const _AuthGate() : const AppShell(),
+    );
+  }
+}
+
+/// Chuyển giữa màn đăng nhập và app theo trạng thái phiên Supabase
+class _AuthGate extends StatelessWidget {
+  const _AuthGate();
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = Supabase.instance.client.auth;
+    return StreamBuilder<AuthState>(
+      stream: auth.onAuthStateChange,
+      builder: (context, _) {
+        final session = auth.currentSession;
+        if (session == null) {
+          return RetroTheme(preset: appRetroThemes.first, child: const Scaffold(body: AuthScreen()));
+        }
+        return AppShell(
+          key: ValueKey(session.user.id),
+          repository: PincutRepository(Supabase.instance.client),
+        );
+      },
     );
   }
 }
 
 class AppShell extends StatefulWidget {
-  const AppShell({super.key});
+  /// null = chế độ demo (dữ liệu mẫu trong bộ nhớ)
+  final PincutRepository? repository;
+
+  const AppShell({super.key, this.repository});
 
   @override
   State<AppShell> createState() => _AppShellState();
 }
 
 class _AppShellState extends State<AppShell> {
+  PincutRepository? get _repo => widget.repository;
+  late final String _meId = _repo?.uid ?? currentUserId;
+
   AppTab _activeTab = AppTab.booth;
   AppRetroThemeId _retroTheme = AppRetroThemeId.yellow;
-  List<UserProfile> _users = List.of(initialUsers);
-  List<UserProfile> _suggestions = List.of(directorySuggestions);
-  List<PhotoStrip> _strips = List.of(initialStrips);
-  List<CollabDraft> _collabDrafts = List.of(initialCollabDrafts);
+  late List<UserProfile> _users = _repo == null ? List.of(initialUsers) : [];
+  late List<UserProfile> _suggestions = _repo == null ? List.of(directorySuggestions) : [];
+  late List<PhotoStrip> _strips = _repo == null ? List.of(initialStrips) : [];
+  late List<CollabDraft> _collabDrafts = _repo == null ? List.of(initialCollabDrafts) : [];
+
+  // Trạng thái tải dữ liệu từ server
+  late bool _loading = _repo != null;
+  String? _loadError;
+  bool _publishing = false;
+  DateTime _lastSync = DateTime.fromMillisecondsSinceEpoch(0);
+  final Map<String, WallStripPosition> _pendingPositions = {};
+  final Map<String, Timer> _saveTimers = {};
 
   // Trạng thái điều hướng phụ
-  String _selectedWallUserId = currentUserId;
+  late String _selectedWallUserId = _meId;
   String? _shootTargetFriendId;
   CollabDraft? _activeCollab;
 
@@ -80,12 +124,73 @@ class _AppShellState extends State<AppShell> {
   void initState() {
     super.initState();
     _loadRetroTheme();
+    if (_repo != null) _syncFromServer();
   }
 
   @override
   void dispose() {
     _toastTimer?.cancel();
+    for (final t in _saveTimers.values) {
+      t.cancel();
+    }
     super.dispose();
+  }
+
+  /// Tải hồ sơ, bạn bè, gợi ý và dải ảnh từ Supabase
+  Future<void> _syncFromServer({bool quiet = false}) async {
+    final repo = _repo;
+    if (repo == null) return;
+    if (!quiet) setState(() => _loadError = null);
+    try {
+      final me = await repo.loadMe();
+      final friends = await repo.loadFriends();
+      final suggestions = await repo.loadSuggestions({for (final f in friends) f.id});
+      final strips = await repo.loadStrips();
+      if (!mounted) return;
+      setState(() {
+        _users = [me, ...friends];
+        _suggestions = suggestions;
+        // Giữ vị trí đang kéo dở (chưa kịp lưu) để dải ảnh không nhảy
+        _strips = [for (final s in strips) _pendingPositions.containsKey(s.id) ? s.copyWith(wallPos: _pendingPositions[s.id]) : s];
+        _loading = false;
+        _lastSync = DateTime.now();
+      });
+    } catch (e) {
+      if (!mounted) return;
+      if (_loading) {
+        setState(() => _loadError = friendlyError(e));
+      } else if (!quiet) {
+        _notify(friendlyError(e));
+      }
+    }
+  }
+
+  void _maybeResync() {
+    if (_repo != null && DateTime.now().difference(_lastSync) > const Duration(seconds: 20)) {
+      _syncFromServer(quiet: true);
+    }
+  }
+
+  /// Gọi server; nếu lỗi thì báo và đồng bộ lại để giao diện khớp dữ liệu thật
+  Future<void> _remote(Future<void> Function(PincutRepository repo) action) async {
+    final repo = _repo;
+    if (repo == null) return;
+    try {
+      await action(repo);
+    } catch (e) {
+      _notify(friendlyError(e));
+      _syncFromServer(quiet: true);
+    }
+  }
+
+  /// Lưu vị trí kéo thả sau khi người dùng dừng tay 600ms
+  void _scheduleSave(String key, Future<void> Function(PincutRepository repo) action) {
+    if (_repo == null) return;
+    _saveTimers[key]?.cancel();
+    _saveTimers[key] = Timer(const Duration(milliseconds: 600), () {
+      _saveTimers.remove(key);
+      _remote(action);
+    });
   }
 
   Future<void> _loadRetroTheme() async {
@@ -106,8 +211,8 @@ class _AppShellState extends State<AppShell> {
     } catch (_) {}
   }
 
-  UserProfile get _currentUser => _users.firstWhere((u) => u.id == currentUserId, orElse: () => _users.first);
-  List<UserProfile> get _friends => _users.where((u) => u.id != currentUserId).toList();
+  UserProfile get _currentUser => _users.firstWhere((u) => u.id == _meId, orElse: () => _users.first);
+  List<UserProfile> get _friends => _users.where((u) => u.id != _meId).toList();
   PhotoStrip? get _inspectedStrip =>
       _inspectedStripId == null ? null : _strips.where((s) => s.id == _inspectedStripId).firstOrNull;
   UserProfile? get _targetFriend => _friends.where((f) => f.id == _shootTargetFriendId).firstOrNull;
@@ -123,17 +228,23 @@ class _AppShellState extends State<AppShell> {
   // ---------------- Xử lý sự kiện ----------------
 
   void _handleToggleVip() {
+    if (_repo != null) {
+      // Quyền VIP do server quản lý; chưa có cổng thanh toán nên chưa tự bật được
+      _notify('Thanh toán PINCUT+ đang hoàn thiện — sắp mở bán!');
+      return;
+    }
     final wasVip = _currentUser.isVip;
     setState(() {
-      _users = [for (final u in _users) u.id == currentUserId ? u.copyWith(isVip: !u.isVip) : u];
+      _users = [for (final u in _users) u.id == _meId ? u.copyWith(isVip: !u.isVip) : u];
     });
     _notify(wasVip ? 'Đã chuyển về bản Thường' : 'Đã mở khóa PINCUT+ VIP (Demo)!');
   }
 
   void _handleChangeMyWallTheme(WallThemeId theme) {
     setState(() {
-      _users = [for (final u in _users) u.id == currentUserId ? u.copyWith(wallTheme: theme) : u];
+      _users = [for (final u in _users) u.id == _meId ? u.copyWith(wallTheme: theme) : u];
     });
+    _remote((r) => r.updateWallTheme(theme));
   }
 
   void _handleSelectRetroTheme(AppRetroThemeId id) {
@@ -142,18 +253,52 @@ class _AppShellState extends State<AppShell> {
     _notify('Đã đổi khung màu ${getAppRetroTheme(id).label}!');
   }
 
-  void _handlePublishStrip(PhotoStrip finalStrip) {
+  Future<void> _handlePublishStrip(PhotoStrip finalStrip) async {
     final stripToSave = finalStrip.copyWith(
-      ownerId: currentUserId,
+      ownerId: _meId,
       wallPos: WallStripPosition(x: 10, y: 12, z: _strips.length + 10),
     );
+
+    // Bản thật: tải ảnh lên & ghi vào Supabase trước, lỗi thì giữ nguyên Print Studio để thử lại
+    final repo = _repo;
+    if (repo != null) {
+      if (_publishing) return;
+      setState(() => _publishing = true);
+      _notify('Đang tải dải ảnh lên...');
+      try {
+        // Đẩy các dải cũ trên tường xuống để dải mới nằm gọn phía trên
+        final shifted = {
+          for (final s in _strips)
+            if (s.ownerId == _meId && s.wallPos != null)
+              s.id: WallStripPosition(x: s.wallPos!.x, y: s.wallPos!.y + 42, z: s.wallPos!.z),
+        };
+        await repo.publishStrip(stripToSave);
+        await repo.saveWallPositions(shifted);
+        await _syncFromServer(quiet: true);
+      } catch (e) {
+        if (mounted) {
+          setState(() => _publishing = false);
+          _notify(friendlyError(e));
+        }
+        return;
+      }
+      if (!mounted) return;
+      setState(() {
+        _publishing = false;
+        _draftStrip = null;
+        _shootTargetFriendId = null;
+        _activeCollab = null;
+      });
+      _afterPublishNavigate(stripToSave);
+      return;
+    }
 
     setState(() {
       // Đẩy nhẹ các dải ảnh cũ trên tường xuống để dải mới nằm gọn phía trên
       _strips = [
         stripToSave,
         for (final s in _strips)
-          s.ownerId == currentUserId && s.wallPos != null
+          s.ownerId == _meId && s.wallPos != null
               ? s.copyWith(wallPos: WallStripPosition(x: s.wallPos!.x, y: s.wallPos!.y + 42, z: s.wallPos!.z))
               : s,
       ];
@@ -165,7 +310,10 @@ class _AppShellState extends State<AppShell> {
       _draftStrip = null;
       _shootTargetFriendId = null;
     });
+    _afterPublishNavigate(stripToSave);
+  }
 
+  void _afterPublishNavigate(PhotoStrip stripToSave) {
     final taggedCount = stripToSave.taggedFriends.length;
     if (stripToSave.visibility == StripVisibility.selected) {
       final recipientCount = stripToSave.recipientIds?.length ?? 1;
@@ -175,7 +323,7 @@ class _AppShellState extends State<AppShell> {
           : 'Đã gửi riêng dải ảnh lên dây của $recipientCount bạn!');
     } else {
       setState(() {
-        _selectedWallUserId = currentUserId;
+        _selectedWallUserId = _meId;
         _activeTab = AppTab.wall;
       });
       _notify(taggedCount > 0
@@ -188,32 +336,39 @@ class _AppShellState extends State<AppShell> {
     setState(() {
       _strips = [for (final s in _strips) s.id == stripId ? s.copyWith(wallPos: pos) : s];
     });
+    _pendingPositions[stripId] = pos;
+    _scheduleSave('pos:$stripId', (r) async {
+      final p = _pendingPositions.remove(stripId);
+      if (p != null) await r.saveWallPositions({stripId: p});
+    });
   }
 
   void _handleResetMyWallPositions() {
     var idx = 0;
+    final saved = <String, WallStripPosition>{};
     setState(() {
       _strips = [
         for (final s in _strips)
-          if (s.ownerId == currentUserId || s.taggedFriends.any((t) => t.userId == currentUserId))
+          if (s.ownerId == _meId || s.taggedFriends.any((t) => t.userId == _meId))
             () {
               final col = idx % 2;
               final row = idx ~/ 2;
               idx += 1;
               final isLandscape = s.orientation == StripOrientation.landscape;
-              return s.copyWith(
-                wallPos: WallStripPosition(
-                  x: isLandscape ? (col == 0 ? 10 : 138) : (col == 0 ? 10 : 166),
-                  y: row * 245.0 + (col == 1 ? 18 : 8),
-                  z: idx,
-                ),
+              final pos = WallStripPosition(
+                x: isLandscape ? (col == 0 ? 10 : 138) : (col == 0 ? 10 : 166),
+                y: row * 245.0 + (col == 1 ? 18 : 8),
+                z: idx,
               );
+              saved[s.id] = pos;
+              return s.copyWith(wallPos: pos);
             }()
           else
             s,
       ];
     });
     _notify('Đã xếp gọn lại các khung ảnh trên tường!');
+    _remote((r) => r.saveWallPositions(saved));
   }
 
   void _handleMoveStripTag(String stripId, String taggedUserId, double x, double y) {
@@ -227,9 +382,13 @@ class _AppShellState extends State<AppShell> {
                 ]),
       ];
     });
+    _scheduleSave('tag:$stripId:$taggedUserId', (r) => r.updateTag(stripId, taggedUserId, x, y));
   }
 
   void _handleToggleReaction(String stripId, ReactionType type) {
+    final strip = _strips.where((s) => s.id == stripId).firstOrNull;
+    final wasOn = strip?.reactions.any((r) => r.type == type && r.reactedByMe) ?? false;
+    _remote((r) => r.setReaction(stripId, type, !wasOn));
     setState(() {
       _strips = [
         for (final strip in _strips)
@@ -254,6 +413,7 @@ class _AppShellState extends State<AppShell> {
 
   void _handleAddNote(String stripId, String text) {
     final me = _currentUser;
+    _remote((r) => r.addNote(stripId, text, me.name));
     setState(() {
       _strips = [
         for (final strip in _strips)
@@ -273,8 +433,24 @@ class _AppShellState extends State<AppShell> {
     });
   }
 
+  /// Kết bạn thật qua hàm add_friend trên server rồi tải lại dữ liệu
+  Future<void> _addFriendRemote(String username) async {
+    final repo = _repo!;
+    try {
+      final friend = await repo.addFriendByUsername(username);
+      await _syncFromServer(quiet: true);
+      _notify('Đã kết bạn với ${friend.name}!');
+    } catch (e) {
+      _notify(friendlyError(e));
+    }
+  }
+
   void _handleAddFriend(UserProfile person) {
     if (_users.any((u) => u.id == person.id)) return;
+    if (_repo != null) {
+      _addFriendRemote(person.username);
+      return;
+    }
     final starterStrip = PhotoStrip(
       id: 'strip-welcome-${person.id}',
       ownerId: person.id,
@@ -307,6 +483,10 @@ class _AppShellState extends State<AppShell> {
 
   void _handleAddByUsername(String rawUsername) {
     final username = rawUsername.toLowerCase().replaceAll(RegExp(r'\s+'), '');
+    if (_repo != null) {
+      _addFriendRemote(username);
+      return;
+    }
     final displayName = username
         .split(RegExp(r'[._-]'))
         .map((s) => s.isEmpty ? '' : s[0].toUpperCase() + s.substring(1))
@@ -395,6 +575,7 @@ class _AppShellState extends State<AppShell> {
   }
 
   Widget _buildShell(BuildContext context) {
+    if (_loading || _users.isEmpty) return _buildLoading();
     final me = _currentUser;
     final friends = _friends;
     final inspected = _inspectedStrip;
@@ -423,12 +604,18 @@ class _AppShellState extends State<AppShell> {
               ),
               _BottomDock(
                 active: _activeTab,
-                onWall: () => setState(() {
-                  _selectedWallUserId = me.id;
-                  _activeTab = AppTab.wall;
-                }),
+                onWall: () {
+                  setState(() {
+                    _selectedWallUserId = me.id;
+                    _activeTab = AppTab.wall;
+                  });
+                  _maybeResync();
+                },
                 onBooth: () => setState(() => _activeTab = AppTab.booth),
-                onRibbons: () => setState(() => _activeTab = AppTab.ribbons),
+                onRibbons: () {
+                  setState(() => _activeTab = AppTab.ribbons);
+                  _maybeResync();
+                },
               ),
             ],
           ),
@@ -495,8 +682,53 @@ class _AppShellState extends State<AppShell> {
               onChangeWallTheme: _handleChangeMyWallTheme,
               onOpenVip: () => setState(() => _showVipModal = true),
               onClose: () => setState(() => _showSettingsModal = false),
+              onSignOut: _repo == null ? null : () => _repo!.signOut(),
             ),
         ],
+      ),
+    );
+  }
+
+  /// Màn chờ khi đang tải dữ liệu lần đầu (hoặc báo lỗi kèm nút thử lại)
+  Widget _buildLoading() {
+    final retro = getAppRetroTheme(_retroTheme);
+    return WallSurface(
+      theme: WallThemeId.plaster,
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: NeoBox(
+            radius: 20,
+            padding: const EdgeInsets.all(20),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text('PINCUT', style: Neo.display(size: 22, letterSpacing: 1.3)),
+              const SizedBox(height: 14),
+              if (_loadError == null) ...[
+                const SizedBox(width: 26, height: 26, child: CircularProgressIndicator(strokeWidth: 3, color: Neo.ink)),
+                const SizedBox(height: 12),
+                Text('Đang mở tường ảnh của bạn...', style: Neo.sans(size: 12, weight: FontWeight.w700)),
+              ] else ...[
+                Text(_loadError!, textAlign: TextAlign.center, style: Neo.sans(size: 12, weight: FontWeight.w700)),
+                const SizedBox(height: 14),
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  NeoButton.big(
+                    onTap: () {
+                      setState(() => _loadError = null);
+                      _syncFromServer();
+                    },
+                    color: retro.accent,
+                    child: IconText(icon: LucideIcons.refreshCw, text: 'Thử lại', style: Neo.sans(size: 12, weight: FontWeight.w800)),
+                  ),
+                  const SizedBox(width: 8),
+                  NeoButton.big(
+                    onTap: () => _repo?.signOut(),
+                    child: IconText(icon: LucideIcons.logOut, text: 'Đăng xuất', style: Neo.sans(size: 12, weight: FontWeight.w800)),
+                  ),
+                ]),
+              ],
+            ]),
+          ),
+        ),
       ),
     );
   }

@@ -7,10 +7,10 @@
 
 | Hạng mục | Trạng thái |
 | --- | --- |
-| App Flutter (`pincut_flutter/`) — giao diện đầy đủ 3 tab + 5 modal | ✅ Xong, chạy bằng **dữ liệu mẫu trong bộ nhớ** |
-| Database Supabase (bảng, RLS, kho ảnh) | ✅ Đã tạo trên project `maxqacuulrlfagyrytcj` |
-| App nối với Supabase (đăng nhập, lưu dữ liệu thật) | ⏳ Đang làm |
-| Firebase (`pincut-6eb5d`) — Hosting cho bản web | ⛔ Chờ: Firebase CLI trên máy đang đăng nhập tài khoản khác, không thấy project này |
+| App Flutter (`pincut_flutter/`) — giao diện đầy đủ 3 tab + 5 modal | ✅ Xong |
+| Database Supabase (bảng, RLS, kho ảnh) | ✅ Đã tạo trên project `maxqacuulrlfagyrytcj`, đã kiểm tra phân quyền |
+| App nối với Supabase (đăng nhập, lưu dữ liệu thật) | ✅ Code xong — **chưa thử đăng ký/đăng nhập bằng tài khoản thật** (xem "Việc tiếp theo") |
+| Firebase (`pincut-6eb5d`) — Hosting cho bản web | ⛔ Đã có `firebase.json` + `.firebaserc`; chờ đăng nhập Firebase CLI bằng tài khoản sở hữu project |
 | Phát hành Google Play | ⬜ Chưa làm (cần tên miền → applicationId, keystore, tài khoản Play Console) |
 | Thanh toán VIP thật | ⬜ Chưa làm (hiện vẫn là nút "Bật VIP dùng thử (Demo)") |
 
@@ -76,10 +76,44 @@ File gốc: `supabase/migrations/`.
 ### 2026-12-09 — Đưa code lên GitHub
 - Repo gồm: bản thiết kế React gốc (thư mục gốc), app Flutter (`pincut_flutter/`), migration Supabase, tài liệu.
 
+### 2026-12-09 — Kiểm tra phân quyền Supabase
+Giả lập 3 tài khoản (A, B là bạn; C là người lạ) bằng SQL, kết quả đúng thiết kế, sau đó đã xoá dữ liệu test:
+- A thấy: dải "mọi bạn bè" của A + dải A gửi riêng C. B thấy: dải "mọi bạn bè" của A + dải riêng của B. C chỉ thấy dải được gửi cho C.
+- Bị chặn: dùng khung VIP khi chưa VIP, tự bật `is_vip`, đổi nền tường VIP, đăng dải mạo danh người khác.
+- Được phép: đổi nền tường thường, kết bạn qua `add_friend`.
+
+### 2026-12-09 — Nối app Flutter với Supabase
+- `lib/main.dart` khởi tạo Supabase rồi chạy `PincutApp(useBackend: true)`.
+  `PincutApp()` mặc định (không tham số) = **chế độ demo** dùng dữ liệu mẫu — test dùng chế độ này.
+- `lib/screens/auth_screen.dart`: đăng nhập / tạo tài khoản bằng email + mật khẩu (username, tên hiển thị lưu vào metadata → trigger tạo hồ sơ).
+- `lib/data/pincut_repository.dart`: toàn bộ đọc/ghi Supabase.
+  - Ảnh nén JPEG ≤1080px rồi tải lên bucket `strips` tại `<user_id>/<thời điểm>/<n>.jpg`; hiển thị qua URL ký 7 ngày.
+  - Vị trí kéo thả & vị trí avatar gắn thẻ lưu sau khi dừng tay 600ms.
+  - Lỗi server được dịch sang tiếng Việt (`friendlyError`).
+- `lib/app.dart`: tải dữ liệu khi mở app, tự đồng bộ lại khi chuyển sang tab Tường / Bạn bè (tối đa 20 giây/lần), nút **Đăng xuất** trong Cài đặt.
+- Nút "Bật VIP dùng thử (Demo)" ở bản thật chỉ báo "Thanh toán PINCUT+ đang hoàn thiện — sắp mở bán!" vì quyền VIP do server quản lý.
+  **Cấp VIP thủ công để test:** chạy SQL `update public.profiles set is_vip = true where username = '<username>';` trong Supabase SQL Editor.
+- Chưa có: đổi ảnh đại diện, realtime (cập nhật tức thì không cần chuyển tab), ghép ảnh 2+2 (collab) trên server.
+- Đã kiểm tra trên bản web build: màn đăng nhập hiển thị đúng; đăng nhập sai trả về "Sai email hoặc mật khẩu." từ Supabase thật.
+  `flutter analyze` sạch, `flutter test` qua.
+
+### 2026-12-09 — Chuẩn bị Firebase Hosting
+- `firebase.json` (phục vụ `pincut_flutter/build/web`, mọi đường dẫn về `index.html`, cache tài nguyên 7 ngày) + `.firebaserc` (project `pincut-6eb5d`).
+- Chưa deploy: Firebase CLI trên máy dev đăng nhập tài khoản không có quyền vào `pincut-6eb5d`.
+
 ## Việc tiếp theo
 
-1. Nối app Flutter với Supabase: đăng nhập, tải/lưu hồ sơ, bạn bè, dải ảnh, ảnh lên Storage, cảm xúc, lời nhắn.
-2. Firebase Hosting cho bản web — cần đăng nhập Firebase CLI bằng tài khoản sở hữu `pincut-6eb5d` (`firebase login:add`).
+1. **Thử đăng ký tài khoản thật** trên bản web/Android. Supabase mặc định bắt xác nhận email:
+   vào Supabase Dashboard → Authentication → URL Configuration, đặt **Site URL** = địa chỉ web của app (sau khi có hosting),
+   nếu không link xác nhận trong email sẽ trỏ về `localhost:3000`.
+2. **Deploy web lên Firebase Hosting:**
+   ```bash
+   firebase login:add            # đăng nhập tài khoản sở hữu pincut-6eb5d
+   firebase login:use <email>
+   cd pincut_flutter && flutter build web --release && cd ..
+   firebase deploy --only hosting
+   ```
 3. Chốt tên miền → đổi applicationId, tạo keystore, đăng ký Google Play Console.
-4. Thanh toán VIP (Google Play Billing / cổng thanh toán web) + cập nhật `is_vip` từ server.
-5. Video BTS thật (`camera.startVideoRecording` + `video_player`).
+4. Thanh toán VIP (Google Play Billing / cổng thanh toán web) + cập nhật `is_vip` từ server (Edge Function xác minh hoá đơn).
+5. Đổi ảnh đại diện (bucket `avatars` đã sẵn), realtime cho cảm xúc/lời nhắn, collab 2+2.
+6. Video BTS thật (`camera.startVideoRecording` + `video_player`).
