@@ -119,6 +119,24 @@ Giả lập 3 tài khoản (A, B là bạn; C là người lạ) bằng SQL, k�
     không đóng được cache biên dịch tăng dần.
 - APK đang ký bằng khoá debug của máy dev. Bản lên Play Store cần keystore riêng + `flutter build appbundle`.
 
+### 2026-12-10 — Xoá tài khoản & đổi ảnh đại diện
+- Migration `20261210000000_account_delete_avatar.sql`:
+  - Hàm `delete_my_account()`: người dùng chỉ xoá được tài khoản **của chính mình**; xoá `auth.users` → hồ sơ, bạn bè,
+    dải ảnh, gắn thẻ, vị trí tường, cảm xúc, lời nhắn tự xoá theo. Khách chưa đăng nhập không gọi được.
+  - Quyền đọc thư mục `avatars/<uid>/` của chính mình (để dọn ảnh cũ).
+- Đã kiểm tra bằng 2 tài khoản giả lập: A xoá → mọi dữ liệu của A mất, hồ sơ B còn nguyên; khách gọi hàm bị chặn. Đã dọn dữ liệu test.
+- App (`PincutRepository`):
+  - `updateAvatar()`: cắt vuông, nén 512×512 JPEG, tải lên `avatars/<uid>/avatar-<thời điểm>.jpg`, cập nhật
+    `profiles.avatar_url`, xoá ảnh đại diện cũ.
+  - `deleteAccount()`: xoá **toàn bộ file** trong `strips/<uid>/` và `avatars/<uid>/` qua Storage API
+    (Supabase không cho xoá file bằng SQL) → gọi `delete_my_account` → xoá phiên trên máy.
+- Cài đặt: chạm ảnh đại diện (có biểu tượng máy ảnh) để đổi; nút "Xoá tài khoản" mở hộp xác nhận, phải **gõ đúng username**
+  mới bật được nút "Xoá vĩnh viễn". Bản demo không hiện nút xoá.
+- Test mới `test/settings_modal_test.dart` (3 ca) — đã bắt và sửa lỗi ô nhập bị huỷ sớm khi đóng hộp thoại.
+- Cảnh báo bảo mật Supabase còn lại là **chủ ý** (người đã đăng nhập cần gọi `add_friend`, `delete_my_account` và các hàm
+  phân quyền; mỗi hàm tự kiểm tra `auth.uid()`). Riêng `rls_auto_enable()` có sẵn từ trước, không phải của PINCUT — nên xem lại.
+- Chưa thử trên tài khoản thật (cần hộp thư thật để xác nhận email đăng ký).
+
 ## Việc tiếp theo
 
 1. **Đặt Site URL cho Supabase Auth:** Supabase Dashboard → Authentication → URL Configuration →
@@ -126,5 +144,5 @@ Giả lập 3 tài khoản (A, B là bạn; C là người lạ) bằng SQL, k�
 2. **Thử đăng ký tài khoản thật** trên web và APK: chụp, đăng ảnh, kết bạn, cảm xúc, lời nhắn.
 3. Chốt tên miền → đổi applicationId, tạo keystore, đăng ký Google Play Console.
 4. Thanh toán VIP (Google Play Billing / cổng thanh toán web) + cập nhật `is_vip` từ server (Edge Function xác minh hoá đơn).
-5. Đổi ảnh đại diện (bucket `avatars` đã sẵn), realtime cho cảm xúc/lời nhắn, collab 2+2.
+5. Realtime cho cảm xúc/lời nhắn, collab 2+2, sửa tên hiển thị / tiểu sử trong Cài đặt.
 6. Video BTS thật (`camera.startVideoRecording` + `video_player`).

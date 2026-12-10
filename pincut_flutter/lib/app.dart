@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -22,6 +23,7 @@ import 'screens/friends_ribbon_view.dart';
 import 'screens/wall_view.dart';
 import 'theme/neo.dart';
 import 'widgets/neo_widgets.dart';
+import 'widgets/photo_image.dart';
 import 'widgets/wall_background.dart';
 
 const _retroThemeStorageKey = 'pincut-retro-theme';
@@ -504,6 +506,49 @@ class _AppShellState extends State<AppShell> {
     ));
   }
 
+  /// Đổi ảnh đại diện: chọn ảnh trong máy → tải lên Supabase (bản demo chỉ đổi trong bộ nhớ)
+  Future<void> _handleChangeAvatar() async {
+    final XFile? file;
+    try {
+      file = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1600, maxHeight: 1600);
+    } catch (_) {
+      _notify('Không mở được thư viện ảnh.');
+      return;
+    }
+    if (file == null) return;
+    final bytes = await file.readAsBytes();
+    final repo = _repo;
+    if (repo == null) {
+      final key = PhotoStore.put(bytes);
+      setState(() {
+        _users = [for (final u in _users) u.id == _meId ? u.copyWith(avatar: key) : u];
+      });
+      _notify('Đã đổi ảnh đại diện!');
+      return;
+    }
+    _notify('Đang tải ảnh đại diện lên...');
+    try {
+      await repo.updateAvatar(bytes);
+      await _syncFromServer(quiet: true);
+      _notify('Đã đổi ảnh đại diện!');
+    } catch (e) {
+      _notify(friendlyError(e));
+    }
+  }
+
+  /// Xoá vĩnh viễn tài khoản (đã xác nhận ở hộp thoại trong Cài đặt)
+  Future<void> _handleDeleteAccount() async {
+    final repo = _repo;
+    if (repo == null) return;
+    setState(() => _showSettingsModal = false);
+    _notify('Đang xoá tài khoản...');
+    try {
+      await repo.deleteAccount(); // xong sẽ tự quay về màn đăng nhập
+    } catch (e) {
+      _notify(friendlyError(e));
+    }
+  }
+
   void _handleVisitWall(String userId) {
     setState(() {
       _selectedWallUserId = userId;
@@ -683,6 +728,8 @@ class _AppShellState extends State<AppShell> {
               onOpenVip: () => setState(() => _showVipModal = true),
               onClose: () => setState(() => _showSettingsModal = false),
               onSignOut: _repo == null ? null : () => _repo!.signOut(),
+              onChangeAvatar: _handleChangeAvatar,
+              onDeleteAccount: _repo == null ? null : _handleDeleteAccount,
             ),
         ],
       ),

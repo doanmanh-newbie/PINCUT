@@ -101,6 +101,62 @@ class PincutRepository {
     await db.from('profiles').update({'wall_theme': toDb(theme)}).eq('id', uid);
   }
 
+  /// Đổi ảnh đại diện: nén vuông 512px, tải lên bucket "avatars", xoá ảnh cũ, cập nhật hồ sơ.
+  /// Trả về URL công khai của ảnh mới.
+  Future<String> updateAvatar(Uint8List raw) async {
+    final me = uid;
+    final bucket = db.storage.from(SupabaseConfig.avatarsBucket);
+    final jpg = await compute(_compressAvatar, raw);
+    // Tên file mới mỗi lần để tránh ảnh cũ còn trong cache
+    final path = '$me/avatar-${DateTime.now().millisecondsSinceEpoch}.jpg';
+    await bucket.uploadBinary(path, jpg, fileOptions: const FileOptions(contentType: 'image/jpeg'));
+    final url = bucket.getPublicUrl(path);
+    await db.from('profiles').update({'avatar_url': url}).eq('id', uid);
+
+    // Dọn ảnh đại diện cũ (lỗi ở bước này không ảnh hưởng ảnh mới)
+    try {
+      final files = await bucket.list(path: me);
+      final stale = [for (final f in files) if (f.id != null && '$me/${f.name}' != path) '$me/${f.name}'];
+      if (stale.isNotEmpty) await bucket.remove(stale);
+    } catch (e) {
+      debugPrint('Dọn ảnh đại diện cũ lỗi: $e');
+    }
+    return url;
+  }
+
+  /// Liệt kê mọi file trong thư mục `<uid>/` của một bucket (kể cả thư mục con 1 cấp)
+  Future<List<String>> _listOwnFiles(String bucketId) async {
+    final me = uid;
+    final bucket = db.storage.from(bucketId);
+    const opts = SearchOptions(limit: 1000);
+    final paths = <String>[];
+    for (final entry in await bucket.list(path: me, searchOptions: opts)) {
+      if (entry.id != null) {
+        paths.add('$me/${entry.name}');
+      } else {
+        // Thư mục con (mỗi lần đăng dải ảnh là một thư mục)
+        for (final f in await bucket.list(path: '$me/${entry.name}', searchOptions: opts)) {
+          if (f.id != null) paths.add('$me/${entry.name}/${f.name}');
+        }
+      }
+    }
+    return paths;
+  }
+
+  /// Xoá vĩnh viễn tài khoản: xoá toàn bộ ảnh trong Storage, rồi xoá tài khoản
+  /// (database tự xoá hồ sơ, bạn bè, dải ảnh, cảm xúc, lời nhắn).
+  Future<void> deleteAccount() async {
+    for (final bucketId in [SupabaseConfig.stripsBucket, SupabaseConfig.avatarsBucket]) {
+      final paths = await _listOwnFiles(bucketId);
+      for (var i = 0; i < paths.length; i += 100) {
+        await db.storage.from(bucketId).remove(paths.sublist(i, (i + 100).clamp(0, paths.length)));
+      }
+    }
+    await db.rpc('delete_my_account');
+    // Tài khoản đã bị xoá trên server → chỉ cần xoá phiên trên máy
+    await db.auth.signOut(scope: SignOutScope.local);
+  }
+
   // ------------------------------------------------------------------
   // Dải ảnh
   // ------------------------------------------------------------------
@@ -339,6 +395,16 @@ Uint8List _compressJpeg(Uint8List bytes) {
         )
       : src;
   return img.encodeJpg(resized, quality: 82);
+}
+
+/// Cắt vuông giữa ảnh và nén về JPEG 512×512 cho ảnh đại diện
+Uint8List _compressAvatar(Uint8List bytes) {
+  final src = img.decodeImage(bytes);
+  if (src == null) return bytes;
+  final side = src.width < src.height ? src.width : src.height;
+  final square = img.copyCrop(src, x: (src.width - side) ~/ 2, y: (src.height - side) ~/ 2, width: side, height: side);
+  final resized = side > 512 ? img.copyResize(square, width: 512, height: 512, interpolation: img.Interpolation.average) : square;
+  return img.encodeJpg(resized, quality: 85);
 }
 
 /// Dịch lỗi Supabase sang câu tiếng Việt thân thiện

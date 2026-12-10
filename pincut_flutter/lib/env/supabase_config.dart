@@ -19,6 +19,9 @@ class SupabaseConfig {
   /// Bucket ảnh dải photobooth (riêng tư, đọc qua URL ký tạm thời)
   static const stripsBucket = 'strips';
 
+  /// Bucket ảnh đại diện (công khai đọc)
+  static const avatarsBucket = 'avatars';
+
   /// Thời hạn URL ký để hiển thị ảnh (giây)
   static const signedUrlTtl = 60 * 60 * 24 * 7;
 }

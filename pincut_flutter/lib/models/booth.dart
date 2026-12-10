@@ -59,11 +59,11 @@ class UserProfile {
     required this.qrCodeSeed,
   });
 
-  UserProfile copyWith({WallThemeId? wallTheme, bool? isVip, bool? hasNewStrip}) => UserProfile(
+  UserProfile copyWith({WallThemeId? wallTheme, bool? isVip, bool? hasNewStrip, String? avatar}) => UserProfile(
         id: id,
         name: name,
         username: username,
-        avatar: avatar,
+        avatar: avatar ?? this.avatar,
         bio: bio,
         wallTheme: wallTheme ?? this.wallTheme,
         isVip: isVip ?? this.isVip,
