@@ -23,6 +23,9 @@ logs/
 # Cài đặt cục bộ của Claude Code (không đưa lên repo)
 .claude/settings.local.json
 
+# Cache deploy của Firebase CLI
+.firebase/
+
 # Khoá ký ứng dụng Android & bí mật
 *.jks
 *.keystore
