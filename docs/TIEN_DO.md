@@ -10,7 +10,8 @@
 | App Flutter (`pincut_flutter/`) — giao diện đầy đủ 3 tab + 5 modal | ✅ Xong |
 | Database Supabase (bảng, RLS, kho ảnh) | ✅ Đã tạo trên project `maxqacuulrlfagyrytcj`, đã kiểm tra phân quyền |
 | App nối với Supabase (đăng nhập, lưu dữ liệu thật) | ✅ Code xong — **chưa thử đăng ký/đăng nhập bằng tài khoản thật** (xem "Việc tiếp theo") |
-| Firebase (`pincut-6eb5d`) — Hosting cho bản web | ⛔ Đã có `firebase.json` + `.firebaserc`; chờ đăng nhập Firebase CLI bằng tài khoản sở hữu project |
+| Firebase (`pincut-6eb5d`) — Hosting cho bản web | ✅ Đang chạy tại **https://pincut-6eb5d.web.app** |
+| File APK Android (bản test) | ✅ `pincut_flutter/build/app/outputs/flutter-apk/app-release.apk` (76 MB) — ký bằng khoá debug, chỉ để cài thử, **không dùng để lên Play Store**; chưa thử trên máy thật |
 | Phát hành Google Play | ⬜ Chưa làm (cần tên miền → applicationId, keystore, tài khoản Play Console) |
 | Thanh toán VIP thật | ⬜ Chưa làm (hiện vẫn là nút "Bật VIP dùng thử (Demo)") |
 
@@ -101,18 +102,28 @@ Giả lập 3 tài khoản (A, B là bạn; C là người lạ) bằng SQL, k�
 - `firebase.json` (phục vụ `pincut_flutter/build/web`, mọi đường dẫn về `index.html`, cache tài nguyên 7 ngày) + `.firebaserc` (project `pincut-6eb5d`).
 - Chưa deploy: Firebase CLI trên máy dev đăng nhập tài khoản không có quyền vào `pincut-6eb5d`.
 
+### 2026-12-10 — Deploy web lên Firebase Hosting
+- `firebase deploy --only hosting --project pincut-6eb5d` → https://pincut-6eb5d.web.app (đã mở thử, màn đăng nhập hiển thị đúng).
+- Deploy lại sau mỗi lần sửa code:
+  ```bash
+  cd pincut_flutter && flutter build web --release && cd ..
+  firebase deploy --only hosting --project pincut-6eb5d
+  ```
+
+### 2026-12-10 — Build APK Android
+- `flutter build apk --release` → `build/app/outputs/flutter-apk/app-release.apk` (76 MB, gồm cả 3 kiến trúc CPU).
+  Muốn file nhỏ hơn (~25 MB/file): `flutter build apk --release --split-per-abi`, điện thoại hiện đại dùng bản `arm64-v8a`.
+- Sửa 2 lỗi build:
+  - Bỏ dòng quyền `WRITE_EXTERNAL_STORAGE` trong `AndroidManifest.xml` (trùng với khai báo của gói `gal`, gây lỗi gộp manifest).
+  - Thêm `kotlin.incremental=false` vào `android/gradle.properties`: dự án ở ổ D: còn pub cache ở ổ C: khiến Kotlin
+    không đóng được cache biên dịch tăng dần.
+- APK đang ký bằng khoá debug của máy dev. Bản lên Play Store cần keystore riêng + `flutter build appbundle`.
+
 ## Việc tiếp theo
 
-1. **Thử đăng ký tài khoản thật** trên bản web/Android. Supabase mặc định bắt xác nhận email:
-   vào Supabase Dashboard → Authentication → URL Configuration, đặt **Site URL** = địa chỉ web của app (sau khi có hosting),
-   nếu không link xác nhận trong email sẽ trỏ về `localhost:3000`.
-2. **Deploy web lên Firebase Hosting:**
-   ```bash
-   firebase login:add            # đăng nhập tài khoản sở hữu pincut-6eb5d
-   firebase login:use <email>
-   cd pincut_flutter && flutter build web --release && cd ..
-   firebase deploy --only hosting
-   ```
+1. **Đặt Site URL cho Supabase Auth:** Supabase Dashboard → Authentication → URL Configuration →
+   Site URL = `https://pincut-6eb5d.web.app`. Nếu không, link xác nhận trong email đăng ký sẽ trỏ về `localhost:3000`.
+2. **Thử đăng ký tài khoản thật** trên web và APK: chụp, đăng ảnh, kết bạn, cảm xúc, lời nhắn.
 3. Chốt tên miền → đổi applicationId, tạo keystore, đăng ký Google Play Console.
 4. Thanh toán VIP (Google Play Billing / cổng thanh toán web) + cập nhật `is_vip` từ server (Edge Function xác minh hoá đơn).
 5. Đổi ảnh đại diện (bucket `avatars` đã sẵn), realtime cho cảm xúc/lời nhắn, collab 2+2.
